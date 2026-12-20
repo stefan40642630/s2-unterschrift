@@ -130,7 +130,7 @@ if (!D) {
     if (!lines.length) { alert('Bitte unterschreiben.'); return; }
     var code = 'S2SIG1.' + D.r + '.' + D.h + '.' + b64url(new TextEncoder().encode(name)) + '.' + encodeInk();
     var msg = 'Schießbuch-Unterschrift von ' + name + ' für ' + D.rows.length + ' Eintrag/Einträge.\n' +
-      'In der App „S2 Precision Logbook“ unter „WhatsApp-Antwort einfügen“ übernehmen.\n\n' + code;
+      'Zum Übernehmen: Nachricht kopieren und die App „S2 Precision Logbook“ öffnen.\n\n' + code;
     el('reply').value = msg; el('done').style.display = 'block';
     link = 'https://wa.me/' + (D.to || '') + '?text=' + encodeURIComponent(msg);
     location.href = link;
