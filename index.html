@@ -91,10 +91,10 @@ if (!D) {
     if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 0.003) { line.push(p); draw(); }
     e.preventDefault();
   });
-  function end() { if (line && line.length < 2) lines.pop(); line = null; draw(); }
+  function end() { if (line && line.length < 2) lines.pop(); line = null; draw(); prepare(); }
   pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end);
   window.addEventListener('resize', fit); fit();
-  el('clear').onclick = function () { lines = []; draw(); };
+  el('clear').onclick = function () { lines = []; draw(); prepare(); };
 
   function b64url(bytes) {
     var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
@@ -108,6 +108,32 @@ if (!D) {
       buf.setUint16(o, 0xFFFF); buf.setUint16(o + 2, 0xFFFF); o += 4;
     });
     return b64url(new Uint8Array(buf.buffer));
+  }
+  /* Kompakt (S2SIG2): Raster 480×200, je Linie Punktzahl, Startpunkt, dann Differenzen (ZigZag-Varint), deflate-raw. */
+  function compact() {
+    var out = [];
+    function v(n) { while (n > 127) { out.push((n & 127) | 128); n >>>= 7; } out.push(n); }
+    function z(n) { return n >= 0 ? n * 2 : -n * 2 - 1; }
+    lines.forEach(function (l) {
+      var pts = [];
+      l.forEach(function (p) {
+        var q = [Math.round(p[0] * 480), Math.round(p[1] * 200)], last = pts[pts.length - 1];
+        if (!last || Math.abs(q[0] - last[0]) + Math.abs(q[1] - last[1]) >= 2) pts.push(q);
+      });
+      if (pts.length < 2) return;
+      v(pts.length); v(pts[0][0]); v(pts[0][1]);
+      for (var i = 1; i < pts.length; i++) { v(z(pts[i][0] - pts[i - 1][0])); v(z(pts[i][1] - pts[i - 1][1])); }
+    });
+    return new Uint8Array(out);
+  }
+  var packed = null, packing = null;
+  function prepare() {
+    packed = null;
+    if (!lines.length) { packing = null; return; }
+    var raw = compact();
+    if (!window.CompressionStream || !raw.length) { packed = 'v1'; packing = null; return; }
+    var p = packing = new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw')))
+      .arrayBuffer().then(function (b) { if (p === packing) packed = b64url(new Uint8Array(b)); }, function () { packed = 'v1'; });
   }
   function copy() {
     var t = el('reply');
@@ -128,9 +154,14 @@ if (!D) {
     var name = el('name').value.trim();
     if (!name) { alert('Bitte Namen eintragen.'); return; }
     if (!lines.length) { alert('Bitte unterschreiben.'); return; }
-    var code = 'S2SIG1.' + D.r + '.' + D.h + '.' + b64url(new TextEncoder().encode(name)) + '.' + encodeInk();
-    var msg = 'Schießbuch-Unterschrift von ' + name + ' für ' + D.rows.length + ' Eintrag/Einträge.\n' +
-      'Zum Übernehmen: Nachricht kopieren und die App „S2 Precision Logbook“ öffnen.\n\n' + code;
+    if (!packed && packing) { packing.then(function () { el('send').onclick(); }); return; }
+    var who = b64url(new TextEncoder().encode(name));
+    var code = packed && packed !== 'v1' ? 'S2SIG2.' + D.r + '.' + D.h + '.' + who + '.' + packed
+      : 'S2SIG1.' + D.r + '.' + D.h + '.' + who + '.' + encodeInk();
+    var nrs = D.rows.map(function (r) { return r[0]; }).join(', ');
+    var msg = '✅ ' + name + ' hat ' + (D.rows.length > 1 ? D.rows.length + ' Schießbuch-Einträge (Nr. ' + nrs + ')' : 'Schießbuch-Eintrag Nr. ' + nrs) +
+      ' vom ' + D.rows[0][1] + ' unterschrieben.\nZum Übernehmen antippen:\n' +
+      location.href.split('#')[0].replace(/[^\/]*$/, '') + 'ok/#' + code;
     el('reply').value = msg; el('done').style.display = 'block';
     link = 'https://wa.me/' + (D.to || '') + '?text=' + encodeURIComponent(msg);
     location.href = link;

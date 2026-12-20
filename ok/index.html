@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unterschrift übernehmen</title>
+<style>
+  body { font-family: sans-serif; margin: 0; padding: 16px; background: #f4f4f4; color: #111; }
+  h1 { font-size: 1.2em; }
+  button { font-size: 1.1em; padding: 14px; margin-top: 12px; width: 100%; border: 0; border-radius: 8px; }
+  .main { background: #1b7a3a; color: #fff; }
+  .minor { background: #ddd; }
+  .note { font-size: .9em; color: #555; margin-top: 12px; }
+</style>
+</head>
+<body>
+<h1>Schießbuch – Unterschrift übernehmen</h1>
+<p id="info"></p>
+<button class="main" id="app" type="button">In App übernehmen</button>
+<button class="minor" id="copy" type="button">Stattdessen kopieren</button>
+<p class="note" id="note">Öffnet die App „S2 Precision Logbook“. Dort wird die Unterschrift geprüft und erst nach Bestätigung gespeichert. Die Daten stehen nur im Link und werden nicht an einen Server übertragen.</p>
+<script>
+(function () {
+  var code = location.hash.slice(1), m = /^S2SIG[12]\.[0-9a-f-]{36}\.[0-9a-f]{16}\.([A-Za-z0-9_-]*)\.[A-Za-z0-9_-]{4,}$/.exec(code);
+  function el(id) { return document.getElementById(id); }
+  if (!m) {
+    el('info').textContent = 'Dieser Link enthält keine gültige Unterschrift.';
+    el('app').style.display = el('copy').style.display = 'none'; return;
+  }
+  var name = '';
+  try {
+    var bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), b = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    name = new TextDecoder().decode(b);
+  } catch (e) {}
+  el('info').textContent = 'Unterschrift von ' + (name || '(ohne Namen)') + ' empfangen.';
+  el('app').onclick = function () {
+    location.href = 'intent://ok/' + code + '#Intent;scheme=s2logbook;package=de.s2precision.logbook;end';
+  };
+  el('copy').onclick = function () {
+    var t = document.createElement('textarea'); t.value = location.href; document.body.appendChild(t); t.select();
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    if (!ok && navigator.clipboard) navigator.clipboard.writeText(t.value);
+    t.remove();
+    el('note').textContent = 'Kopiert. Jetzt die App öffnen – sie erkennt die Unterschrift.';
+  };
+})();
+</script>
+</body>
+</html>
