@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Unterschrift Schießbuch</title>
+<style>
+  body { font-family: sans-serif; margin: 0; padding: 12px; background: #f4f4f4; color: #111; }
+  h1 { font-size: 1.2em; margin: 0 0 4px; }
+  .who { color: #444; margin-bottom: 10px; }
+  .row { background: #fff; border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+  .row b { display: block; }
+  label { display: block; margin: 12px 0 4px; font-weight: bold; }
+  input { width: 100%; box-sizing: border-box; font-size: 1.1em; padding: 8px; }
+  canvas { display: block; width: 100%; aspect-ratio: 2.4; background: #fff; border: 2px solid #555; border-radius: 6px; touch-action: none; }
+  button { font-size: 1.1em; padding: 12px; margin-top: 10px; width: 100%; border: 0; border-radius: 8px; }
+  .main { background: #1b7a3a; color: #fff; }
+  .minor { background: #ddd; }
+  .note { font-size: .9em; color: #555; margin-top: 10px; }
+  #done { display: none; background: #fff; border-radius: 8px; padding: 10px; margin-top: 10px; }
+  textarea { width: 100%; box-sizing: border-box; height: 80px; font-size: .8em; }
+</style>
+</head>
+<body>
+<h1>Schießbuch – Unterschrift</h1>
+<div class="who" id="who"></div>
+<div id="rows"></div>
+<label for="name">Name des Freigebers</label>
+<input id="name" autocomplete="name">
+<label>Unterschrift</label>
+<canvas id="pad"></canvas>
+<button class="minor" id="clear" type="button">Unterschrift löschen</button>
+<button class="main" id="send" type="button">Unterschreiben und per WhatsApp zurücksenden</button>
+<div class="note">Mit der Unterschrift bestätigst du die oben aufgeführten Einträge. Es werden keine Daten an einen Server übertragen; die Antwort geht nur per WhatsApp an den Schützen.</div>
+<div id="done">
+  <b>WhatsApp sollte sich jetzt mit der fertigen Antwort an <span id="shooter"></span> geöffnet haben – dort nur noch auf Senden tippen.</b>
+  <p id="state">Falls nicht: Text kopieren und im Chat einfügen.</p>
+  <textarea id="reply" readonly></textarea>
+  <button class="minor" id="copy" type="button">Text kopieren</button>
+  <button class="minor" id="open" type="button">WhatsApp erneut öffnen</button>
+</div>
+<script>
+var D = null;
+try {
+  var raw = location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+  var bin = atob(raw), bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  D = JSON.parse(new TextDecoder().decode(bytes));
+  if (!D.r || !D.h || !D.rows) D = null;
+} catch (e) { D = null; }
+if (!D) {
+  document.body.innerHTML = '<h1>Schießbuch – Unterschrift</h1><p>Dieser Link enthält keine gültige Anfrage. Bitte den vollständigen Link aus der WhatsApp-Nachricht öffnen.</p>';
+} else (function () {
+  function el(id) { return document.getElementById(id); }
+  function text(tag, value) { var e = document.createElement(tag); e.textContent = value; return e; }
+  el('who').textContent = 'Schütze: ' + D.shooter + (D.member ? ' · Mitglied ' + D.member : '') + (D.club ? ' · ' + D.club : '');
+  D.rows.forEach(function (r) {
+    var box = document.createElement('div'); box.className = 'row';
+    box.appendChild(text('b', 'Nr. ' + r[0] + ' · ' + r[1] + ' · ' + r[2]));
+    box.appendChild(text('span', [r[3], r[4], r[5], r[6] ? 'SN ' + r[6] : '', r[7] ? 'Ergebnis ' + r[7] : '']
+      .filter(function (v) { return v; }).join(' · ')));
+    el('rows').appendChild(box);
+  });
+  el('name').value = D.leader || '';
+
+  var pad = el('pad'), ctx = pad.getContext('2d'), lines = [], line = null;
+  function fit() {
+    var r = pad.getBoundingClientRect(), k = window.devicePixelRatio || 1;
+    pad.width = r.width * k; pad.height = r.height * k; draw();
+  }
+  function draw() {
+    ctx.clearRect(0, 0, pad.width, pad.height);
+    ctx.lineWidth = 2.5 * (window.devicePixelRatio || 1); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#000';
+    lines.forEach(function (l) {
+      ctx.beginPath();
+      l.forEach(function (p, i) { var x = p[0] * pad.width, y = p[1] * pad.height; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      ctx.stroke();
+    });
+  }
+  function point(e) {
+    var r = pad.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+  }
+  pad.addEventListener('pointerdown', function (e) { pad.setPointerCapture(e.pointerId); line = [point(e)]; lines.push(line); e.preventDefault(); });
+  pad.addEventListener('pointermove', function (e) {
+    if (!line) return;
+    var p = point(e), q = line[line.length - 1];
+    if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 0.003) { line.push(p); draw(); }
+    e.preventDefault();
+  });
+  function end() { if (line && line.length < 2) lines.pop(); line = null; draw(); }
+  pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end);
+  window.addEventListener('resize', fit); fit();
+  el('clear').onclick = function () { lines = []; draw(); };
+
+  function b64url(bytes) {
+    var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function encodeInk() {
+    var n = 0; lines.forEach(function (l) { n += l.length * 4 + 4; });
+    var buf = new DataView(new ArrayBuffer(n)), o = 0;
+    lines.forEach(function (l) {
+      l.forEach(function (p) { buf.setUint16(o, Math.round(p[0] * 4000)); buf.setUint16(o + 2, Math.round(p[1] * 4000)); o += 4; });
+      buf.setUint16(o, 0xFFFF); buf.setUint16(o + 2, 0xFFFF); o += 4;
+    });
+    return b64url(new Uint8Array(buf.buffer));
+  }
+  function copy() {
+    var t = el('reply');
+    t.removeAttribute('readonly'); t.focus(); t.select(); t.setSelectionRange(0, t.value.length);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    t.setAttribute('readonly', ''); t.blur();
+    if (!ok && navigator.clipboard) { navigator.clipboard.writeText(t.value).then(function () { status(true); }, function () { status(false); }); return; }
+    status(ok);
+  }
+  function status(ok) {
+    el('state').textContent = ok ? 'Text ist kopiert – im Chat einfügen und senden.'
+      : 'Kopieren hat nicht geklappt: Text unten lange antippen → „Alles auswählen“ → „Kopieren“.';
+  }
+  var link = '';
+  el('shooter').textContent = D.shooter || 'dem Schützen';
+  el('send').onclick = function () {
+    var name = el('name').value.trim();
+    if (!name) { alert('Bitte Namen eintragen.'); return; }
+    if (!lines.length) { alert('Bitte unterschreiben.'); return; }
+    var code = 'S2SIG1.' + D.r + '.' + D.h + '.' + b64url(new TextEncoder().encode(name)) + '.' + encodeInk();
+    var msg = 'Schießbuch-Unterschrift von ' + name + ' für ' + D.rows.length + ' Eintrag/Einträge.\n' +
+      'In der App „S2 Precision Logbook“ unter „WhatsApp-Antwort einfügen“ übernehmen.\n\n' + code;
+    el('reply').value = msg; el('done').style.display = 'block';
+    link = 'https://wa.me/' + (D.to || '') + '?text=' + encodeURIComponent(msg);
+    location.href = link;
+  };
+  el('copy').onclick = copy;
+  el('open').onclick = function () { if (link) location.href = link; };
+})();
+</script>
+<!-- S2 Precision Logbook: leere Vorlage. Daten stehen nur im #-Teil des Links und werden nie an den Server übertragen. -->
+</body>
+</html>
